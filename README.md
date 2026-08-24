@@ -1,1 +1,141 @@
-# finance
+# Finance Tracker
+
+Track wealth across multiple accounts and asset types, with live market prices, a
+plain-English assistant for edits, cash transfers between accounts, and a monthly
+auto-DCA that deploys a fixed (editable) amount into each account and asset.
+
+```bash
+./run.sh            # http://127.0.0.1:8000
+```
+
+First run creates a virtualenv, installs dependencies, and seeds a starter
+portfolio you can edit or delete.
+
+---
+
+## What it does
+
+### Main menu — everything visible at once
+The dashboard opens on **total net assets** with today's change, all-time gain, and
+the cash/invested split, plus a net-worth trend line and an asset-class allocation bar.
+
+Below it, every account is a card showing **its own total**, its cash sleeve, the
+amount invested, its share of net worth, and today's move. Expanding a card lists
+each holding with live price, quantity, market value, day change, and gain — editable
+inline.
+
+### The assistant
+One input box. Type what changed and it shows a preview before anything is written:
+
+```
+buy $500 of VOO in Brokerage
+transfer $2,000 from Chequing to TFSA
+add 0.25 BTC to Crypto Wallet
+sell all my AAPL in Brokerage
+deposit $3,000 into Chequing and buy 3 shares of NVDA in Brokerage
+set my AAPL in Brokerage to 75 shares
+what is NVDA worth
+what is my net worth
+set DCA for TFSA VTI to $400
+run my DCA now
+```
+
+It fetches live prices to size the trade, resolves account names fuzzily ("chequ" →
+"Chequing"), and handles several commands in one sentence. Every request is parsed
+into an explicit action list that you confirm — nothing executes silently. Questions
+("what is NVDA worth") answer directly, including what you hold and where.
+
+Parsing is deterministic and rule-based, so it works with no API key. If
+`ANTHROPIC_API_KEY` is set, anything the rules cannot parse falls back to Claude,
+which returns the same action shape.
+
+### Live prices
+Quotes come from Yahoo Finance, with CoinGecko as a crypto fallback. Stocks, ETFs
+and crypto (`BTC`, `ETH`, … are mapped to their `-USD` pairs automatically). Results
+are cached for 60s; **Refresh prices** forces a re-fetch and **Auto-refresh** polls
+every 60s. If an API is unreachable, the last known price is used and flagged
+`stale` rather than zeroing out your net worth.
+
+Assets with no market price (a house, a private holding) can be tracked as
+`manual` with a price you set yourself.
+
+### Deposits and transfers
+Cash is modelled as a holding (`USD`) inside each account, so money movement is
+uniform and always auditable:
+
+- **Deposit** — external money into any account.
+- **Transfer** — move cash from a cash account into a brokerage/crypto/retirement account.
+- **Buy** — spends that account's cash sleeve; refused when the cash isn't there.
+- **Sell** — proceeds land back in the same account's cash.
+- **Add asset** — records something you already own without spending cash.
+
+Every movement writes a row to the transaction log shown under *Recent activity*.
+
+### Monthly auto-DCA
+A plan routes a fixed amount into each account each month, optionally straight into
+a named asset. Each line (account, symbol, amount) is editable in the table; the
+monthly total updates live.
+
+- **Funded from** — pull from one cash account, or treat each run as new external money.
+- **Runs on day N** — a background scheduler checks hourly and fires when the day arrives.
+- **Preview this month** — dry run showing exact share counts at current prices, changing nothing.
+- **Run now** — execute immediately.
+
+Runs are keyed by calendar month, so a plan can never double-execute whether fired by
+the scheduler, the API, or the button. If the funding account can't cover the month,
+the run is refused **before** any money moves. If one buy fails (an unpriceable
+symbol), that money stays as cash in the target account and the step says why.
+
+---
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `FINANCE_DB` | `data/finance.db` | SQLite location |
+| `FINANCE_PRICES` | `live` | `mock` for deterministic offline prices |
+| `FINANCE_PRICE_TTL` | `60` | Quote cache seconds |
+| `FINANCE_SCHEDULER` | `1` | `0` disables the background DCA scheduler |
+| `ANTHROPIC_API_KEY` | — | Enables the Claude fallback parser |
+| `PORT` / `HOST` | `8000` / `127.0.0.1` | Server binding |
+
+Data lives in a single SQLite file — back it up by copying `data/finance.db`.
+
+> The server binds to localhost and has no authentication. Don't expose it to a
+> network you don't control.
+
+---
+
+## Layout
+
+```
+app/
+  db.py         schema, connections, transaction helper
+  ledger.py     accounts, holdings, deposits, transfers, buys, sells
+  portfolio.py  valuation, net worth, allocation, history
+  prices.py     Yahoo/CoinGecko providers, caching, mock mode
+  dca.py        DCA plans, idempotent runner, background scheduler
+  agent.py      natural-language parsing, preview, execution
+  main.py       FastAPI routes
+  seed.py       starter portfolio
+web/            dashboard (vanilla JS, no build step)
+tests/          72 tests
+```
+
+## API
+
+`GET /api/dashboard?refresh=` · `GET|POST /api/accounts` · `POST|PATCH|DELETE /api/holdings`
+`POST /api/cash/{deposit,withdraw,transfer}` · `POST /api/trade/{buy,sell}`
+`GET /api/quote/{symbol}` · `POST /api/prices/refresh`
+`GET|POST /api/dca/plans` · `POST /api/dca/plans/{id}/allocations` · `POST /api/dca/plans/{id}/run?dry_run=`
+`POST /api/agent` (preview) · `POST /api/agent/execute` (confirm) · `GET /api/transactions`
+
+Interactive docs at `/docs`.
+
+## Tests
+
+```bash
+./.venv/bin/python -m pytest tests/ -q
+```
+
+Tests run against `FINANCE_PRICES=mock`, so they never touch the network.
