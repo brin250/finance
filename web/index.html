@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Finance Tracker</title>
+<link rel="stylesheet" href="static/styles.css">
+<link rel="icon" href="static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="static/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finance">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span> Finance Tracker</div>
+    <div class="badges">
+      <span class="badge" id="priceBadge">prices —</span>
+      <span class="badge" id="updatedBadge">never refreshed</span>
+      <span class="badge warn" id="unpricedBadge" hidden></span>
+      <button class="btn sm" id="autoBtn" title="Auto-refresh live prices every 60s">Auto-refresh: off</button>
+      <button class="btn sm primary" id="refreshBtn">Refresh prices</button>
+    </div>
+  </div>
+
+  <!-- ---------------- Net worth hero ---------------- -->
+  <section class="panel hero">
+    <div class="networth">
+      <div class="label">Total net assets</div>
+      <div class="value mono" id="netWorth">$0.00</div>
+      <div class="stat-row">
+        <div class="stat"><div class="k">Today</div><div class="v mono" id="dayChange">—</div></div>
+        <div class="stat"><div class="k">All-time gain</div><div class="v mono" id="totalGain">—</div></div>
+        <div class="stat"><div class="k">Cash</div><div class="v mono" id="totalCash">—</div></div>
+        <div class="stat"><div class="k">Invested</div><div class="v mono" id="totalInvested">—</div></div>
+      </div>
+    </div>
+    <div>
+      <svg id="spark" viewBox="0 0 600 120" preserveAspectRatio="none" aria-label="Net worth trend"></svg>
+      <div class="allocbar" id="allocBar"></div>
+      <div class="alloc-legend" id="allocLegend"></div>
+    </div>
+  </section>
+
+  <!-- ---------------- Agent ---------------- -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Assistant</h2>
+      <span class="muted" id="agentMode" style="font-size:12.5px"></span>
+    </div>
+    <div class="agent-input">
+      <input id="agentText" placeholder='e.g. "buy $500 of VOO in Brokerage" · "transfer $2,000 from Chequing to TFSA" · "what is NVDA worth"' autocomplete="off">
+      <button class="btn primary" id="agentSend">Send</button>
+    </div>
+    <div class="chips" id="agentChips"></div>
+    <div id="agentOut"></div>
+  </section>
+
+  <!-- ---------------- Accounts ---------------- -->
+  <section>
+    <div class="panel-head" style="padding:0 4px">
+      <h2>Accounts</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn sm" id="depositBtn">Deposit</button>
+        <button class="btn sm" id="transferBtn">Transfer</button>
+        <button class="btn sm" id="tradeBtn">Buy / Sell</button>
+        <button class="btn sm" id="addAssetBtn">Add asset</button>
+        <button class="btn sm" id="newAcctBtn">New account</button>
+        <button class="btn sm local-only" id="backupBtn" hidden>Back up</button>
+        <button class="btn sm local-only" id="restoreBtn" hidden>Restore</button>
+      </div>
+    </div>
+    <div class="accounts" id="accounts"></div>
+  </section>
+
+  <!-- ---------------- DCA ---------------- -->
+  <section class="panel" style="margin-top:18px">
+    <div class="panel-head">
+      <h2>Monthly auto-DCA</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn sm" id="dcaPreviewBtn">Preview this month</button>
+        <button class="btn sm primary" id="dcaRunBtn">Run now</button>
+      </div>
+    </div>
+    <div id="dcaBody"></div>
+  </section>
+
+  <!-- ---------------- Activity ---------------- -->
+  <section class="panel">
+    <div class="panel-head"><h2>Recent activity</h2></div>
+    <div id="txBody"></div>
+  </section>
+
+</div>
+
+<div id="lockScreen" hidden>
+  <form class="lock-card" id="lockForm" autocomplete="on">
+    <div class="lock-icon"><img src="static/icon.svg" alt="" width="52" height="52"></div>
+    <h2>Finance Tracker</h2>
+    <p class="muted">Enter your passcode to continue.</p>
+    <input id="lockInput" type="password" inputmode="numeric" autocomplete="current-password"
+           placeholder="Passcode" aria-label="Passcode">
+    <button class="btn primary" type="submit" id="lockBtn">Unlock</button>
+    <div id="lockError"></div>
+  </form>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot"></div>
+<script src="static/local.js"></script>
+<script src="static/local-portfolio.js"></script>
+<script src="static/local-dca.js"></script>
+<script src="static/local-agent.js"></script>
+<script src="static/local-api.js"></script>
+<script src="static/app.js"></script>
+</body>
+</html>

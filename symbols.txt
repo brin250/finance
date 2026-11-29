@@ -1,0 +1,12 @@
+# Tickers the hourly price job fetches, one per line.
+# Add a line when you start tracking a new asset, and the app will price it
+# on the next hourly run. Crypto tickers are mapped to their USD pair
+# automatically, so write BTC rather than BTC-USD.
+VOO
+VTI
+SCHD
+AAPL
+NVDA
+MSFT
+BTC
+ETH

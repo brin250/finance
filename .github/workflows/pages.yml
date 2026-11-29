@@ -1,0 +1,99 @@
+# Publishes the app to GitHub Pages and keeps its price file fresh.
+#
+# One-time setup: Settings > Pages > Source = "GitHub Actions".
+# After that the app lives at https://<user>.github.io/<repo>/ for free, with
+# no server to run and nothing to keep awake.
+name: Deploy app to Pages
+
+on:
+  push:
+    branches: [main, claude/finance-tracker-multi-account-rhq17c]
+    paths-ignore: ['**.md']
+  schedule:
+    # Hourly, off the hour to avoid the crowded top-of-hour queue.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Never let a price refresh and a push deploy at the same time.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - run: pip install -r requirements.txt
+
+      # Skipped on the hourly price run, which changes no code.
+      - name: Tests
+        if: github.event_name != 'schedule'
+        run: |
+          python -m pytest tests/ -q
+          node --test tests/local.test.js
+        env:
+          FINANCE_PRICES: mock
+          FINANCE_SCHEDULER: '0'
+
+      - name: Build the static site
+        run: ./scripts/build-site.sh site
+
+      - name: Carry over the published prices
+        # Lets the fetcher fall back to the last known price for any symbol
+        # that fails this run, instead of dropping it.
+        continue-on-error: true
+        run: |
+          URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+          curl -fsSL --max-time 20 "$URL/prices.json" -o site/prices.json \
+            && echo "Carried over $(python -c 'import json;print(len(json.load(open("site/prices.json"))["quotes"]))') quotes" \
+            || echo "No published prices yet; starting fresh."
+
+      - name: Fetch prices
+        run: python scripts/fetch_prices.py --out site/prices.json
+
+      - uses: actions/configure-pages@v5
+        id: pages
+        with:
+          # Turn Pages on if it isn't already, so there is no manual setup step.
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Report the URL
+        run: |
+          {
+            echo "## Finance Tracker is live"
+            echo ""
+            echo "**${{ steps.deployment.outputs.page_url }}**"
+            echo ""
+            echo "Open it on your phone, then Share > Add to Home Screen (iOS)"
+            echo "or Menu > Install app (Android)."
+          } >> "$GITHUB_STEP_SUMMARY"
