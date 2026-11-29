@@ -24,6 +24,9 @@ const money = (v) => (v < 0 ? '-$' : '$') + Math.abs(v ?? 0).toLocaleString('en-
 const signed = (v) => (v >= 0 ? '+' : '−') + money(Math.abs(v)).replace('-', '');
 const pct = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v ?? 0).toFixed(2)}%`;
 const num = (v) => Number(v).toLocaleString('en-US', { maximumFractionDigits: 8 });
+// Shorter form for the phone summary line, where 8dp is unreadable noise.
+const qshort = (v) => Number(v).toLocaleString('en-US',
+  { maximumFractionDigits: Math.abs(v) >= 1 ? 4 : 6 });
 const cls = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : 'muted');
 
 async function api(path, opts = {}) {
@@ -34,8 +37,50 @@ async function api(path, opts = {}) {
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
+  if (res.status === 401) {
+    showLock();
+    throw new Error(data?.detail || 'Passcode required.');
+  }
   if (!res.ok) throw new Error(data?.detail || `Request failed (${res.status})`);
   return data;
+}
+
+/* ------------------------------------------------------------------- lock */
+function showLock() {
+  const lock = $('#lockScreen');
+  if (lock) { lock.hidden = false; $('#lockInput')?.focus(); }
+}
+
+function hideLock() {
+  const lock = $('#lockScreen');
+  if (lock) lock.hidden = true;
+}
+
+async function unlock(event) {
+  event.preventDefault();
+  const input = $('#lockInput');
+  const btn = $('#lockBtn');
+  const err = $('#lockError');
+  err.innerHTML = '';
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: input.value }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || 'Incorrect passcode.');
+    input.value = '';
+    hideLock();
+    await load(true);
+  } catch (e) {
+    err.appendChild(el('div', { class: 'notice err' }, e.message));
+    input.select();
+  }
+  btn.disabled = false;
+  btn.textContent = 'Unlock';
 }
 
 function toast(msg, kind = 'ok') {
@@ -169,20 +214,25 @@ function renderAccounts(accounts) {
 function holdingsTable(a) {
   const body = el('tbody');
   for (const h of a.holdings) {
+    const cash = h.asset_class === 'cash';
     body.appendChild(el('tr', {},
-      el('td', {}, el('div', { class: 'sym' }, h.symbol,
-        el('small', {}, h.asset_class === 'cash' ? 'Cash balance'
+      el('td', { 'data-label': 'Asset' }, el('div', { class: 'sym' }, h.symbol,
+        el('small', {}, cash ? 'Cash balance'
           : `${h.name || h.asset_class} · ${h.price_source}`))),
-      el('td', { class: 'mono' }, num(h.quantity)),
-      el('td', { class: 'mono' }, h.asset_class === 'cash' ? '—' : money(h.price)),
-      el('td', { class: `mono ${cls(h.day_change_pct)}` },
-        h.asset_class === 'cash' ? '—' : pct(h.day_change_pct)),
-      el('td', { class: 'mono' }, money(h.value)),
-      el('td', { class: `mono ${cls(h.gain)}` },
-        h.asset_class === 'cash' ? '—' : `${signed(h.gain)}`),
-      el('td', {}, el('div', { class: 'row-actions' },
-        el('button', { class: 'btn sm ghost', title: 'Edit', onclick: () => editHolding(a, h) }, '✎'),
-        h.asset_class === 'cash' ? null
+      el('td', { class: 'mono', 'data-label': 'Qty' }, num(h.quantity)),
+      el('td', { class: 'mono', 'data-label': 'Price' }, cash ? '—' : money(h.price)),
+      el('td', { class: `mono ${cls(h.day_change_pct)}`, 'data-label': 'Today' },
+        cash ? '—' : pct(h.day_change_pct)),
+      el('td', { class: 'mono', 'data-label': 'Value' }, money(h.value)),
+      el('td', { class: `mono ${cls(h.gain)}`, 'data-label': 'Gain' },
+        cash ? '—' : `${signed(h.gain)}`),
+      // Single-line summary used instead of the separate columns on phones.
+      el('td', { class: 'detail mono' }, cash ? ''
+        : `${qshort(h.quantity)} @ ${money(h.price)} · ${pct(h.day_change_pct)} today · ${signed(h.gain)}`),
+      el('td', { class: 'actions' }, el('div', { class: 'row-actions' },
+        el('button', { class: 'btn sm ghost', title: 'Edit',
+          onclick: () => editHolding(a, h) }, '✎'),
+        cash ? null
           : el('button', { class: 'btn sm ghost danger', title: 'Delete',
               onclick: () => deleteHolding(a, h) }, '×'))),
     ));
@@ -244,22 +294,23 @@ function renderDca(plans, accounts) {
   const rows = el('tbody');
   for (const al of p.allocations) {
     rows.appendChild(el('tr', {},
-      el('td', {}, el('select', { class: 'cell',
+      el('td', { 'data-label': 'Account' }, el('select', { class: 'cell',
         onchange: (e) => saveAlloc(p.id, al, { account_id: Number(e.target.value) }) },
         acctOptions(al.account_id))),
-      el('td', {}, el('input', { class: 'cell', value: al.symbol,
+      el('td', { 'data-label': 'Buy each month' }, el('input', { class: 'cell', value: al.symbol,
         onchange: (e) => saveAlloc(p.id, al, { symbol: e.target.value.toUpperCase() || 'USD' }) })),
-      el('td', { class: 'num' }, el('input', { class: 'cell mono', type: 'number', step: '1',
+      el('td', { class: 'num', 'data-label': 'Amount ($)' },
+        el('input', { class: 'cell mono', type: 'number', step: '1',
         min: '0', value: al.amount,
         onchange: (e) => saveAlloc(p.id, al, { amount: Number(e.target.value) }) })),
-      el('td', {}, el('button', { class: `btn sm ${al.enabled ? 'primary' : ''}`,
+      el('td', { 'data-label': '' }, el('button', { class: `btn sm ${al.enabled ? 'primary' : ''}`,
         onclick: () => saveAlloc(p.id, al, { enabled: !al.enabled }) },
         al.enabled ? 'On' : 'Off')),
-      el('td', { class: 'num' }, el('button', { class: 'btn sm ghost danger',
+      el('td', { class: 'num', 'data-label': '' }, el('button', { class: 'btn sm ghost danger',
         onclick: () => delAlloc(p.id, al.id) }, '×')),
     ));
   }
-  root.appendChild(el('table', { class: 'grid' },
+  root.appendChild(el('table', { class: 'grid dca' },
     el('thead', {}, el('tr', {},
       el('th', {}, 'Account'), el('th', {}, 'Buy each month'),
       el('th', { class: 'num' }, 'Amount ($)'), el('th', {}, ''), el('th', {}, ''))),
@@ -352,7 +403,7 @@ function renderTransactions(txs) {
       el('td', { class: `num mono ${cls(t.amount)}` }, t.amount ? signed(t.amount) : '—'),
       el('td', { class: 'muted' }, t.note || '')));
   }
-  root.appendChild(el('table', { class: 'grid' },
+  root.appendChild(el('table', { class: 'grid tx' },
     el('thead', {}, el('tr', {}, el('th', {}, 'When'), el('th', {}, 'Type'),
       el('th', {}, 'Account'), el('th', {}, 'Symbol'), el('th', { class: 'num' }, 'Qty'),
       el('th', { class: 'num' }, 'Cash'), el('th', {}, 'Note'))), body));
@@ -635,6 +686,17 @@ $('#dcaPreviewBtn').onclick = async () => {
   } catch (e) { toast(e.message, 'err'); }
 };
 
-load().catch((e) => {
-  document.body.innerHTML = `<div class="wrap"><div class="panel notice err">${e.message}</div></div>`;
+$('#lockForm')?.addEventListener('submit', unlock);
+
+async function boot() {
+  try {
+    const status = await (await fetch('/api/auth/status')).json();
+    if (status.required && !status.authenticated) { showLock(); return; }
+  } catch { /* fall through and let load() surface the problem */ }
+  await load();
+}
+
+boot().catch((e) => {
+  document.body.innerHTML =
+    `<div class="wrap"><div class="panel notice err">${e.message}</div></div>`;
 });

@@ -5,7 +5,8 @@ plain-English assistant for edits, cash transfers between accounts, and a monthl
 auto-DCA that deploys a fixed (editable) amount into each account and asset.
 
 ```bash
-./run.sh            # http://127.0.0.1:8000
+./run.sh            # this computer only — http://127.0.0.1:8000
+./run.sh --lan      # also reachable from your phone on the same Wi-Fi
 ```
 
 First run creates a virtualenv, installs dependencies, and seeds a starter
@@ -88,6 +89,42 @@ symbol), that money stays as cash in the target account and the step says why.
 
 ---
 
+## Using it on your phone
+
+The dashboard is built for a phone as well as a desktop: account holdings and DCA
+allocations become stacked cards below 620px, and it installs to the home screen as
+a standalone app (no browser chrome).
+
+**Set a passcode first.** Anything beyond `127.0.0.1` exposes your complete financial
+position to whoever can reach the port.
+
+```bash
+FINANCE_PASSCODE='choose-something' ./run.sh --lan
+```
+
+The script prints the address to open on your phone, e.g. `http://192.168.1.42:8000`.
+Enter the passcode once and the session lasts 30 days.
+
+**Install to the home screen:** iOS Safari → Share → *Add to Home Screen*.
+Android Chrome → ⋮ → *Install app*.
+
+Same Wi-Fi only, and your computer must be awake. For access anywhere, put it behind
+[Tailscale](https://tailscale.com) (a private network between your devices, no public
+exposure) or deploy it to a host — in both cases keep the passcode on.
+
+### Passcode behaviour
+
+| | |
+|---|---|
+| Unset | No authentication — only safe on `127.0.0.1` |
+| Set | Everything except the page shell needs a session cookie |
+| Wrong guesses | 5 failures locks that client out for 5 minutes |
+| Session | HttpOnly, HMAC-signed cookie, 30 days (`FINANCE_SESSION_DAYS`) |
+
+Changing `FINANCE_PASSCODE` invalidates existing sessions.
+
+---
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -97,12 +134,15 @@ symbol), that money stays as cash in the target account and the step says why.
 | `FINANCE_PRICE_TTL` | `60` | Quote cache seconds |
 | `FINANCE_SCHEDULER` | `1` | `0` disables the background DCA scheduler |
 | `ANTHROPIC_API_KEY` | — | Enables the Claude fallback parser |
+| `FINANCE_PASSCODE` | — | Require this passcode; unset means no auth |
+| `FINANCE_SESSION_DAYS` | `30` | How long a login lasts |
+| `FINANCE_SECRET` | derived | Cookie signing key |
 | `PORT` / `HOST` | `8000` / `127.0.0.1` | Server binding |
 
 Data lives in a single SQLite file — back it up by copying `data/finance.db`.
 
-> The server binds to localhost and has no authentication. Don't expose it to a
-> network you don't control.
+> Without `FINANCE_PASSCODE` the server has no authentication. Set one before
+> binding to anything other than localhost.
 
 ---
 
@@ -116,10 +156,11 @@ app/
   prices.py     Yahoo/CoinGecko providers, caching, mock mode
   dca.py        DCA plans, idempotent runner, background scheduler
   agent.py      natural-language parsing, preview, execution
+  auth.py       optional passcode, signed session cookie, lockout
   main.py       FastAPI routes
   seed.py       starter portfolio
 web/            dashboard (vanilla JS, no build step)
-tests/          72 tests
+tests/          87 tests
 ```
 
 ## API
@@ -129,6 +170,7 @@ tests/          72 tests
 `GET /api/quote/{symbol}` · `POST /api/prices/refresh`
 `GET|POST /api/dca/plans` · `POST /api/dca/plans/{id}/allocations` · `POST /api/dca/plans/{id}/run?dry_run=`
 `POST /api/agent` (preview) · `POST /api/agent/execute` (confirm) · `GET /api/transactions`
+`GET /api/auth/status` · `POST /api/login` · `POST /api/logout`
 
 Interactive docs at `/docs`.
 

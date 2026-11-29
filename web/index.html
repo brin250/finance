@@ -2,10 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Finance Tracker</title>
 <link rel="stylesheet" href="/static/styles.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>📈</text></svg>">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finance">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
 </head>
 <body>
 <div class="wrap">
@@ -86,6 +94,18 @@
     <div id="txBody"></div>
   </section>
 
+</div>
+
+<div id="lockScreen" hidden>
+  <form class="lock-card" id="lockForm" autocomplete="on">
+    <div class="lock-icon"><img src="/static/icon.svg" alt="" width="52" height="52"></div>
+    <h2>Finance Tracker</h2>
+    <p class="muted">Enter your passcode to continue.</p>
+    <input id="lockInput" type="password" inputmode="numeric" autocomplete="current-password"
+           placeholder="Passcode" aria-label="Passcode">
+    <button class="btn primary" type="submit" id="lockBtn">Unlock</button>
+    <div id="lockError"></div>
+  </form>
 </div>
 
 <div id="modalRoot"></div>

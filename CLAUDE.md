@@ -7,6 +7,7 @@ backend, dependency-free vanilla-JS frontend. See README.md for the user-facing 
 
 ```bash
 ./run.sh                                  # start the app (http://127.0.0.1:8000)
+./run.sh --lan                            # bind 0.0.0.0 so a phone can reach it
 ./.venv/bin/python -m pytest tests/ -q    # run the test suite (72 tests)
 FINANCE_PRICES=mock ./run.sh              # run with deterministic offline prices
 ```
@@ -23,6 +24,7 @@ FINANCE_PRICES=mock ./run.sh              # run with deterministic offline price
 | `app/prices.py` | Yahoo Finance + CoinGecko providers, caching, mock mode |
 | `app/dca.py` | Monthly DCA plans, idempotent runner, background scheduler |
 | `app/agent.py` | Natural-language parsing → previewable action list → execution |
+| `app/auth.py` | Optional passcode: signed session cookie, lockout, public-path list |
 | `app/main.py` | FastAPI routes |
 | `app/seed.py` | Starter portfolio for a fresh database |
 | `web/` | Dashboard: `index.html`, `app.js`, `styles.css` (no build step) |
@@ -50,15 +52,27 @@ target account and the step records why.
 **Price failures degrade, they don't zero out.** An unreachable provider serves the
 last cached quote flagged `stale` rather than returning 0 and wiping out net worth.
 
+**Auth is opt-in but mandatory off localhost.** `FINANCE_PASSCODE` unset means no
+auth, which is fine on `127.0.0.1`. When set, everything except the page shell and
+static assets needs a signed cookie, so the frontend can load and show its own lock
+screen on a 401. There are no user accounts because there is exactly one user.
+
+**Phone layout is a real breakpoint, not a shrink.** Below 620px the holdings and DCA
+tables restyle into stacked cards. Holdings rows carry an extra `td.detail` holding a
+one-line summary, shown only on mobile while the four separate columns are hidden —
+four separate grid items in one cell overlap, which is the bug that pattern avoids.
+
 **The agent never executes silently.** `POST /api/agent` returns a plan; the user
 confirms; `POST /api/agent/execute` runs it. Parsing is rule-based so it works with
 no API key, with a Claude fallback when `ANTHROPIC_API_KEY` is set.
 
 ## Current state
 
-Feature-complete against the original request and pushed to
-`claude/finance-tracker-multi-account-rhq17c` (PR #1). All 72 tests pass. The UI was
-verified in a real browser with no console errors.
+Feature-complete against the original request, plus a mobile layout, an installable
+PWA manifest and optional passcode auth. Pushed to
+`claude/finance-tracker-multi-account-rhq17c` (PR #1). All 87 tests pass. Both the
+desktop and iPhone-width layouts were verified in a real browser with no console
+errors and no horizontal overflow.
 
 **Not yet verified against real market data.** The tracker was built in a cloud
 sandbox whose network policy blocked Yahoo Finance and CoinGecko (403 at the proxy),

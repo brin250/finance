@@ -6,12 +6,12 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, db, dca, ledger, portfolio, prices
+from . import agent, auth, db, dca, ledger, portfolio, prices
 
 logging.basicConfig(level=os.environ.get("FINANCE_LOG", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -30,6 +30,11 @@ async def lifespan(app: FastAPI):
     global _scheduler
     conn = db.connect()
     portfolio.record_history(conn)
+    if auth.enabled():
+        log.info("Passcode protection is ON")
+    else:
+        log.warning("Passcode protection is OFF - set FINANCE_PASSCODE before "
+                    "exposing this app beyond localhost")
     if os.environ.get("FINANCE_SCHEDULER", "1") != "0":
         _scheduler = dca.Scheduler(db.DEFAULT_DB_PATH)
         _scheduler.start()
@@ -40,6 +45,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Finance Tracker", version="1.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_passcode(request: Request, call_next):
+    if auth.enabled() and not auth.is_public(request.url.path):
+        if not auth.valid_token(request.cookies.get(auth.COOKIE_NAME)):
+            return JSONResponse(status_code=401, content={"detail": "Passcode required."})
+    return await call_next(request)
 
 
 @app.exception_handler(ledger.LedgerError)
@@ -132,6 +145,49 @@ class AgentIn(BaseModel):
 
 class AgentExecIn(BaseModel):
     actions: list[dict]
+
+
+# --------------------------------------------------------------------------
+# Auth
+# --------------------------------------------------------------------------
+
+class LoginIn(BaseModel):
+    passcode: str
+
+
+@app.get("/api/auth/status")
+def auth_status(request: Request):
+    return {
+        "required": auth.enabled(),
+        "authenticated": (not auth.enabled())
+        or auth.valid_token(request.cookies.get(auth.COOKIE_NAME)),
+    }
+
+
+@app.post("/api/login")
+def login(body: LoginIn, request: Request, response: Response):
+    if not auth.enabled():
+        return {"ok": True, "required": False}
+    client = request.client.host if request.client else "unknown"
+    wait = auth.throttle.locked_for(client)
+    if wait:
+        raise HTTPException(429, f"Too many attempts. Try again in {wait} seconds.")
+    if not auth.check_passcode(body.passcode):
+        auth.throttle.record_failure(client)
+        raise HTTPException(401, "Incorrect passcode.")
+    auth.throttle.reset(client)
+    response.set_cookie(
+        auth.COOKIE_NAME, auth.issue_token(),
+        max_age=auth.SESSION_DAYS * 86400, httponly=True, samesite="lax",
+        secure=request.url.scheme == "https",
+    )
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(response: Response):
+    response.delete_cookie(auth.COOKIE_NAME)
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------------
@@ -331,6 +387,17 @@ def seed(conn=Depends(get_conn)):
 @app.get("/")
 def index():
     return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(WEB_DIR / "manifest.webmanifest",
+                        media_type="application/manifest+json")
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(WEB_DIR / "icon.svg", media_type="image/svg+xml")
 
 
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
