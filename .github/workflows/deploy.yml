@@ -1,0 +1,107 @@
+# Deploy the tracker to Fly.io from GitHub, so no local machine is needed.
+#
+# One-time setup (all doable in a phone browser):
+#   1. Sign up at fly.io, create an access token
+#   2. In this repo: Settings > Secrets and variables > Actions
+#        Secret   FLY_API_TOKEN      = the token from step 1
+#        Secret   FINANCE_PASSCODE   = the passcode you want for the app
+#        Variable FLY_APP (optional) = a globally unique app name
+#   3. Actions tab > "Deploy to Fly" > Run workflow
+name: Deploy to Fly
+
+on:
+  push:
+    branches: [main, claude/finance-tracker-multi-account-rhq17c]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+# Never let two deploys race for the same single-writer volume.
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest tests/ -q
+        env:
+          FINANCE_PRICES: mock
+          FINANCE_SCHEDULER: '0'
+
+  deploy:
+    name: Deploy
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_APP: ${{ vars.FLY_APP || 'brin250-finance' }}
+      FLY_REGION: ${{ vars.FLY_REGION || 'iad' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the required secrets exist
+        env:
+          PASSCODE: ${{ secrets.FINANCE_PASSCODE }}
+        run: |
+          missing=0
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::FLY_API_TOKEN is not set. Add it under Settings > Secrets and variables > Actions."
+            missing=1
+          fi
+          if [ -z "$PASSCODE" ]; then
+            echo "::error::FINANCE_PASSCODE is not set. Add it under Settings > Secrets and variables > Actions."
+            missing=1
+          fi
+          exit $missing
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Point fly.toml at this app
+        run: sed -i "s/^app = .*/app = \"$FLY_APP\"/" fly.toml
+
+      - name: Create the app if it does not exist
+        run: |
+          if flyctl status --app "$FLY_APP" >/dev/null 2>&1; then
+            echo "App $FLY_APP already exists."
+          else
+            flyctl apps create "$FLY_APP" --org personal
+          fi
+
+      - name: Create the data volume if it does not exist
+        run: |
+          if flyctl volumes list --app "$FLY_APP" 2>/dev/null | grep -q finance_data; then
+            echo "Volume finance_data already exists."
+          else
+            flyctl volumes create finance_data \
+              --app "$FLY_APP" --region "$FLY_REGION" --size 1 --yes
+          fi
+
+      - name: Stage the passcode
+        env:
+          PASSCODE: ${{ secrets.FINANCE_PASSCODE }}
+        # --stage writes the secret without triggering its own deploy;
+        # the deploy below picks it up.
+        run: flyctl secrets set FINANCE_PASSCODE="$PASSCODE" --app "$FLY_APP" --stage
+
+      - name: Deploy
+        # --remote-only builds on Fly's builders, so no Docker here.
+        run: flyctl deploy --remote-only --app "$FLY_APP" --primary-region "$FLY_REGION"
+
+      - name: Report the URL
+        run: |
+          {
+            echo "## Finance Tracker deployed"
+            echo ""
+            echo "**https://$FLY_APP.fly.dev**"
+            echo ""
+            echo "Open that on your phone, enter your passcode, then use"
+            echo "Share > Add to Home Screen (iOS) or Menu > Install app (Android)."
+          } >> "$GITHUB_STEP_SUMMARY"

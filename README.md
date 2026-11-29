@@ -130,7 +130,33 @@ Deploy once and the app is reachable from your phone anywhere, with your compute
 off. The container refuses to start without `FINANCE_PASSCODE`, so a public instance
 can never come up unauthenticated.
 
-### Fly.io
+### From your phone, with no computer
+
+GitHub Actions does the deploy, so every step below works in a phone browser.
+
+**1. Get a Fly token.** Sign up at [fly.io](https://fly.io), then
+Account → Access Tokens → create one and copy it.
+
+**2. Add two secrets.** In this repo: Settings → Secrets and variables → Actions →
+*New repository secret*:
+
+| Name | Value |
+|---|---|
+| `FLY_API_TOKEN` | the token from step 1 |
+| `FINANCE_PASSCODE` | the passcode you want for the app |
+
+Optionally add a *variable* `FLY_APP` if you want a different app name — it has to be
+unique across all of Fly.
+
+**3. Run it.** Actions tab → **Deploy to Fly** → *Run workflow*.
+
+It runs the test suite, creates the app and volume if they don't exist, sets your
+passcode, and deploys. When it finishes, the run summary shows your URL. Open it,
+enter the passcode, then Share → *Add to Home Screen*.
+
+After this, every push to `main` redeploys automatically.
+
+### From a computer, with flyctl
 
 ```bash
 brew install flyctl && fly auth signup        # or: fly auth login
@@ -175,6 +201,13 @@ overwrites the live database and asks you to type the app name first.
 The `Dockerfile` is plain — any host that runs a container with a persistent volume
 works (Railway, Render, a VPS). Mount a volume, point `FINANCE_DB` at it, set
 `FINANCE_PASSCODE`, run one instance, and terminate TLS in front of it.
+
+### Cost
+
+Fly asks for a card on signup. This runs one small always-on machine plus a 1GB
+volume, which is a few dollars a month — check [fly.io/pricing](https://fly.io/docs/about/pricing/)
+for current rates. It cannot be scaled to zero, because the DCA scheduler has to be
+running when your contribution day arrives.
 
 ### A note on trust
 

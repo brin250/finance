@@ -30,6 +30,7 @@ FINANCE_PRICES=mock ./run.sh              # run with deterministic offline price
 | `web/` | Dashboard: `index.html`, `app.js`, `styles.css` (no build step) |
 | `Dockerfile` / `fly.toml` | Deployment: one machine, volume at `/data`, passcode enforced |
 | `scripts/` | `backup.sh` and `restore.sh` for the deployed SQLite file |
+| `.github/workflows/deploy.yml` | Tests, then deploys to Fly — lets the user deploy with no local machine |
 
 ## Design decisions worth preserving
 
