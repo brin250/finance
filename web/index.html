@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Finance Tracker</title>
-<link rel="stylesheet" href="/static/styles.css">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/static/icon-192.png">
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="static/styles.css">
+<link rel="icon" href="static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="static/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -23,6 +23,7 @@
     <div class="badges">
       <span class="badge" id="priceBadge">prices —</span>
       <span class="badge" id="updatedBadge">never refreshed</span>
+      <span class="badge warn" id="unpricedBadge" hidden></span>
       <button class="btn sm" id="autoBtn" title="Auto-refresh live prices every 60s">Auto-refresh: off</button>
       <button class="btn sm primary" id="refreshBtn">Refresh prices</button>
     </div>
@@ -71,6 +72,8 @@
         <button class="btn sm" id="tradeBtn">Buy / Sell</button>
         <button class="btn sm" id="addAssetBtn">Add asset</button>
         <button class="btn sm" id="newAcctBtn">New account</button>
+        <button class="btn sm local-only" id="backupBtn" hidden>Back up</button>
+        <button class="btn sm local-only" id="restoreBtn" hidden>Restore</button>
       </div>
     </div>
     <div class="accounts" id="accounts"></div>
@@ -98,7 +101,7 @@
 
 <div id="lockScreen" hidden>
   <form class="lock-card" id="lockForm" autocomplete="on">
-    <div class="lock-icon"><img src="/static/icon.svg" alt="" width="52" height="52"></div>
+    <div class="lock-icon"><img src="static/icon.svg" alt="" width="52" height="52"></div>
     <h2>Finance Tracker</h2>
     <p class="muted">Enter your passcode to continue.</p>
     <input id="lockInput" type="password" inputmode="numeric" autocomplete="current-password"
@@ -110,6 +113,11 @@
 
 <div id="modalRoot"></div>
 <div id="toastRoot"></div>
-<script src="/static/app.js"></script>
+<script src="static/local.js"></script>
+<script src="static/local-portfolio.js"></script>
+<script src="static/local-dca.js"></script>
+<script src="static/local-agent.js"></script>
+<script src="static/local-api.js"></script>
+<script src="static/app.js"></script>
 </body>
 </html>

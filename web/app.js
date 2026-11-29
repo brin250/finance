@@ -29,7 +29,12 @@ const qshort = (v) => Number(v).toLocaleString('en-US',
   { maximumFractionDigits: Math.abs(v) >= 1 ? 4 : 6 });
 const cls = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : 'muted');
 
+/* In local mode every request is served by the in-page engine instead of a
+ * server, so the whole app works as static files with no backend. */
+const isLocal = () => !!(window.FINANCE_LOCAL && window.FinanceLocal);
+
 async function api(path, opts = {}) {
+  if (isLocal()) return window.FinanceLocal.call(path, opts);
   const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json' },
     ...opts,
@@ -111,8 +116,19 @@ function render() {
   $('#totalCash').textContent = money(d.total_cash);
   $('#totalInvested').textContent = money(d.total_invested);
 
-  $('#priceBadge').textContent = d.price_mode === 'mock'
-    ? 'prices: simulated' : 'prices: live';
+  $('#priceBadge').textContent = d.price_mode === 'mock' ? 'prices: simulated'
+    : d.price_mode === 'file' ? 'prices: hourly' : 'prices: live';
+
+  // A symbol with no quote is almost always one missing from symbols.txt.
+  const unpriced = [...new Set(d.accounts.flatMap((a) => a.holdings)
+    .filter((h) => h.price_source === 'unpriced').map((h) => h.symbol))];
+  const warn = $('#unpricedBadge');
+  if (warn) {
+    warn.hidden = unpriced.length === 0;
+    warn.textContent = unpriced.length
+      ? `no price for ${unpriced.join(', ')} — add to symbols.txt`
+      : '';
+  }
   $('#updatedBadge').textContent = d.priced_at
     ? `quotes ${new Date(d.priced_at).toLocaleTimeString()}` : 'no live quotes yet';
   if (d.stale_symbols?.length) {
@@ -663,6 +679,37 @@ $('#transferBtn').onclick = openTransfer;
 $('#tradeBtn').onclick = openTrade;
 $('#addAssetBtn').onclick = openAddAsset;
 $('#newAcctBtn').onclick = openNewAccount;
+
+function downloadBackup() {
+  const json = window.FinanceLocal.exportData();
+  const blob = new Blob([json], { type: 'application/json' });
+  const a = el('a', {
+    href: URL.createObjectURL(blob),
+    download: `finance-backup-${new Date().toISOString().slice(0, 10)}.json`,
+  });
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast('Backup downloaded');
+}
+
+function openRestore() {
+  const input = el('input', { type: 'file', accept: '.json,application/json' });
+  input.onchange = async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (!confirm('Restoring replaces everything currently in this app. Continue?')) return;
+    try {
+      const res = window.FinanceLocal.importData(await file.text());
+      toast(`Restored ${res.accounts} accounts`);
+      await load();
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  input.click();
+}
+
+if ($('#backupBtn')) $('#backupBtn').onclick = downloadBackup;
+if ($('#restoreBtn')) $('#restoreBtn').onclick = openRestore;
 $('#dcaRunBtn').onclick = async () => {
   if (!state.planId) return toast('No plan yet', 'err');
   try {
@@ -688,7 +735,30 @@ $('#dcaPreviewBtn').onclick = async () => {
 
 $('#lockForm')?.addEventListener('submit', unlock);
 
+async function detectMode() {
+  if (window.FINANCE_LOCAL !== undefined) return;   // explicitly forced
+  try {
+    const res = await fetch('api/health', { cache: 'no-store' });
+    window.FINANCE_LOCAL = !res.ok;                 // 404 on static hosting
+  } catch {
+    window.FINANCE_LOCAL = true;                    // no server at all
+  }
+}
+
 async function boot() {
+  await detectMode();
+  if (isLocal()) {
+    document.querySelectorAll('.local-only').forEach((n) => { n.hidden = false; });
+    window.FinanceLocal.load();
+    await window.FinanceLocal.refreshPrices();
+    // No background scheduler without a server: catch up any due DCA on open.
+    const fired = window.FinanceLocal.runDue().filter((r) => !r.skipped);
+    await load();
+    for (const r of fired) {
+      toast(`Monthly DCA ran for ${r.period}: ${money(r.total)} invested`);
+    }
+    return;
+  }
   try {
     const status = await (await fetch('/api/auth/status')).json();
     if (status.required && !status.authenticated) { showLock(); return; }

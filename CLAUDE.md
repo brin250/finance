@@ -8,7 +8,9 @@ backend, dependency-free vanilla-JS frontend. See README.md for the user-facing 
 ```bash
 ./run.sh                                  # start the app (http://127.0.0.1:8000)
 ./run.sh --lan                            # bind 0.0.0.0 so a phone can reach it
-./.venv/bin/python -m pytest tests/ -q    # run the test suite (91 tests)
+./.venv/bin/python -m pytest tests/ -q    # Python suite (91 tests)
+node --test tests/local.test.js           # serverless engine suite (59 tests)
+./scripts/build-site.sh site              # build the static GitHub Pages app
 FINANCE_PRICES=mock ./run.sh              # run with deterministic offline prices
 ```
 
@@ -28,6 +30,9 @@ FINANCE_PRICES=mock ./run.sh              # run with deterministic offline price
 | `app/main.py` | FastAPI routes |
 | `app/seed.py` | Starter portfolio for a fresh database |
 | `web/` | Dashboard: `index.html`, `app.js`, `styles.css` (no build step) |
+| `web/local*.js` | Serverless engine: the whole backend reimplemented in the page |
+| `scripts/fetch_prices.py` | CI job that writes `prices.json` for the serverless app |
+| `scripts/build-site.sh` | Assembles `site/` for GitHub Pages |
 | `Dockerfile` / `fly.toml` | Deployment: one machine, volume at `/data`, passcode enforced |
 | `scripts/` | `backup.sh` and `restore.sh` for the deployed SQLite file |
 | `.github/workflows/deploy.yml` | Tests, then deploys to Fly — lets the user deploy with no local machine |
@@ -73,6 +78,23 @@ data; letting the machine auto-stop would silently skip a month's DCA. The image
 unauthenticated, and uvicorn runs with `--proxy-headers` so the session cookie gets
 its `Secure` flag behind the platform's TLS terminator.
 
+**There are two implementations, and they must agree.** `app/*.py` is the server;
+`web/local*.js` is the same logic running in the page so the app works with no
+backend at all. `web/local-api.js` exposes the identical REST shape, so `web/app.js`
+is unchanged between modes and picks one at load time by probing `api/health`.
+Any change to ledger, valuation, DCA or agent semantics has to land in both, and
+`tests/local.test.js` deliberately mirrors the Python tests to catch drift.
+
+**The serverless app has no scheduler.** Due DCA plans run on app open via
+`runDue()`, which is safe to call repeatedly because runs are keyed by
+`(plan, YYYY-MM)`. A month skipped entirely while the app is unopened stays skipped
+rather than being executed retroactively at the wrong prices.
+
+**Phone browsers cannot fetch quotes.** Yahoo Finance sends no CORS headers, so
+`scripts/fetch_prices.py` runs in CI and publishes `prices.json` to the same origin.
+Symbols come from `symbols.txt`; a holding outside that list shows as `unpriced`
+and the UI surfaces an amber badge naming it.
+
 **The agent never executes silently.** `POST /api/agent` returns a plan; the user
 confirms; `POST /api/agent/execute` runs it. Parsing is rule-based so it works with
 no API key, with a Claude fallback when `ANTHROPIC_API_KEY` is set.
@@ -80,8 +102,10 @@ no API key, with a Claude fallback when `ANTHROPIC_API_KEY` is set.
 ## Current state
 
 Feature-complete against the original request, plus a mobile layout, an installable
-PWA manifest, optional passcode auth and a container for deployment. Pushed to
-`claude/finance-tracker-multi-account-rhq17c` (PR #1). All 91 tests pass. Both the
+PWA, optional passcode auth, a container for server deployment, and a fully
+serverless mode published to GitHub Pages. Pushed to
+`claude/finance-tracker-multi-account-rhq17c` (PR #1). 150 tests pass
+(91 Python, 59 JavaScript). Both the
 desktop and iPhone-width layouts were verified in a real browser with no console
 errors and no horizontal overflow.
 

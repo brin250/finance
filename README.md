@@ -89,11 +89,43 @@ symbol), that money stays as cash in the target account and the step says why.
 
 ---
 
-## Using it on your phone
+## Using it on your phone (no server, no cost)
 
-The dashboard is built for a phone as well as a desktop: account holdings and DCA
-allocations become stacked cards below 620px, and it installs to the home screen as
-a standalone app (no browser chrome).
+The app can run entirely **on your phone**, with your data stored in the browser
+and nothing hosted anywhere. GitHub Pages serves the files for free; there is no
+backend, no account beyond GitHub, and nothing to keep awake.
+
+**Setup, all in a phone browser:**
+
+1. **Settings → Pages → Source: GitHub Actions**
+2. **Actions → Deploy app to Pages → Run workflow**
+3. Open `https://<your-user>.github.io/<repo>/`, then Share → *Add to Home Screen*
+
+It gets its own icon and opens without browser chrome.
+
+**How it works.** Every calculation — accounts, buys, DCA, the assistant — runs in
+the page itself. Prices come from `prices.json`, which a scheduled job refreshes
+hourly; phone browsers are blocked from calling Yahoo Finance directly, so CI does
+it instead. Without a server there is no background scheduler, so a due DCA
+contributes when you next open the app — still exactly once per month, because runs
+are keyed by `(plan, YYYY-MM)`.
+
+**Tracking a new ticker.** Add it to `symbols.txt` (editable on github.com from your
+phone) and it gets priced on the next hourly run. Until then the app shows an
+amber badge naming the symbols it has no price for.
+
+**Your data lives in that browser only.** It is not on any server, which is good for
+privacy and bad for accidents — clearing site data erases it. Use **Back up** to
+download a JSON file, and **Restore** to load one. Backing up occasionally is worth
+the ten seconds.
+
+---
+
+## Running it as a server instead
+
+The same page also runs against the Python backend, which adds multi-device sync,
+a real background scheduler and server-side price fetching. The page detects which
+mode it is in at load time, so one build serves both.
 
 **Set a passcode first.** Anything beyond `127.0.0.1` exposes your complete financial
 position to whoever can reach the port.
