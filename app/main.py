@@ -32,6 +32,12 @@ async def lifespan(app: FastAPI):
     portfolio.record_history(conn)
     if auth.enabled():
         log.info("Passcode protection is ON")
+    elif os.environ.get("FINANCE_REQUIRE_PASSCODE") == "1":
+        # Deployed images set this, so a public instance can never boot open.
+        raise RuntimeError(
+            "FINANCE_REQUIRE_PASSCODE=1 but FINANCE_PASSCODE is not set. "
+            "Refusing to start without authentication. "
+            "Set it, e.g. `fly secrets set FINANCE_PASSCODE=...`.")
     else:
         log.warning("Passcode protection is OFF - set FINANCE_PASSCODE before "
                     "exposing this app beyond localhost")
@@ -153,6 +159,13 @@ class AgentExecIn(BaseModel):
 
 class LoginIn(BaseModel):
     passcode: str
+
+
+@app.get("/api/health")
+def health(conn=Depends(get_conn)):
+    """Liveness probe: confirms the process is up and the database answers."""
+    db.one(conn, "SELECT 1")
+    return {"ok": True, "auth_required": auth.enabled()}
 
 
 @app.get("/api/auth/status")

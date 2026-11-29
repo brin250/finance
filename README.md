@@ -108,9 +108,8 @@ Enter the passcode once and the session lasts 30 days.
 **Install to the home screen:** iOS Safari → Share → *Add to Home Screen*.
 Android Chrome → ⋮ → *Install app*.
 
-Same Wi-Fi only, and your computer must be awake. For access anywhere, put it behind
-[Tailscale](https://tailscale.com) (a private network between your devices, no public
-exposure) or deploy it to a host — in both cases keep the passcode on.
+Same Wi-Fi only, and your computer must be awake. To reach it from anywhere, see
+**Deploying** below.
 
 ### Passcode behaviour
 
@@ -122,6 +121,67 @@ exposure) or deploy it to a host — in both cases keep the passcode on.
 | Session | HttpOnly, HMAC-signed cookie, 30 days (`FINANCE_SESSION_DAYS`) |
 
 Changing `FINANCE_PASSCODE` invalidates existing sessions.
+
+---
+
+## Deploying
+
+Deploy once and the app is reachable from your phone anywhere, with your computer
+off. The container refuses to start without `FINANCE_PASSCODE`, so a public instance
+can never come up unauthenticated.
+
+### Fly.io
+
+```bash
+brew install flyctl && fly auth signup        # or: fly auth login
+
+fly launch --no-deploy --copy-config          # reads fly.toml, pick your own app name
+fly volumes create finance_data --size 1      # persistent disk for the SQLite file
+fly secrets set FINANCE_PASSCODE='choose-something-long'
+fly deploy
+fly open
+```
+
+Then add it to your home screen from the `https://<your-app>.fly.dev` URL.
+
+If you change the app name, update `app =` in `fly.toml` and pass `--app <name>` to
+the backup scripts (or set `FLY_APP`).
+
+### What the config does
+
+| Setting | Why |
+|---|---|
+| `auto_stop_machines = "off"` | The DCA scheduler runs in-process. A stopped machine means a month's contribution never fires. |
+| `min_machines_running = 1` | SQLite on one volume is single-writer. **Never scale past one instance.** |
+| `FINANCE_REQUIRE_PASSCODE=1` | Hard-fails startup if no passcode is set. |
+| `--proxy-headers` | Lets the app see `https` behind Fly's TLS terminator, so the session cookie gets its `Secure` flag. |
+| `/data` volume | Your database lives here, never in the image, and survives deploys. |
+
+### Backups
+
+Your holdings live in one SQLite file on the volume. Fly snapshots volumes daily, but
+keep your own copies:
+
+```bash
+./scripts/backup.sh                    # -> backups/finance-YYYY-MM-DD.db
+./scripts/restore.sh backups/finance-2026-11-29.db
+```
+
+`backup.sh` runs an integrity check when `sqlite3` is installed. `restore.sh`
+overwrites the live database and asks you to type the app name first.
+
+### Anywhere else
+
+The `Dockerfile` is plain — any host that runs a container with a persistent volume
+works (Railway, Render, a VPS). Mount a volume, point `FINANCE_DB` at it, set
+`FINANCE_PASSCODE`, run one instance, and terminate TLS in front of it.
+
+### A note on trust
+
+Deploying puts your complete financial position on someone else's hardware, protected
+by one passcode. Choose a long one. If you would rather it never leave your house,
+[Tailscale](https://tailscale.com) gives you phone access over a private network with
+nothing exposed publicly — your computer just has to stay awake.
 
 ---
 
@@ -137,6 +197,7 @@ Changing `FINANCE_PASSCODE` invalidates existing sessions.
 | `FINANCE_PASSCODE` | — | Require this passcode; unset means no auth |
 | `FINANCE_SESSION_DAYS` | `30` | How long a login lasts |
 | `FINANCE_SECRET` | derived | Cookie signing key |
+| `FINANCE_REQUIRE_PASSCODE` | — | `1` refuses to start unless a passcode is set |
 | `PORT` / `HOST` | `8000` / `127.0.0.1` | Server binding |
 
 Data lives in a single SQLite file — back it up by copying `data/finance.db`.
@@ -159,8 +220,11 @@ app/
   auth.py       optional passcode, signed session cookie, lockout
   main.py       FastAPI routes
   seed.py       starter portfolio
-web/            dashboard (vanilla JS, no build step)
-tests/          87 tests
+web/            dashboard (vanilla JS, no build step) + PWA icons and manifest
+scripts/        backup.sh, restore.sh
+Dockerfile      container image for deployment
+fly.toml        Fly.io config: one machine, persistent volume
+tests/          91 tests
 ```
 
 ## API
@@ -170,7 +234,7 @@ tests/          87 tests
 `GET /api/quote/{symbol}` · `POST /api/prices/refresh`
 `GET|POST /api/dca/plans` · `POST /api/dca/plans/{id}/allocations` · `POST /api/dca/plans/{id}/run?dry_run=`
 `POST /api/agent` (preview) · `POST /api/agent/execute` (confirm) · `GET /api/transactions`
-`GET /api/auth/status` · `POST /api/login` · `POST /api/logout`
+`GET /api/auth/status` · `POST /api/login` · `POST /api/logout` · `GET /api/health`
 
 Interactive docs at `/docs`.
 

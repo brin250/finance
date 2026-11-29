@@ -8,7 +8,7 @@ backend, dependency-free vanilla-JS frontend. See README.md for the user-facing 
 ```bash
 ./run.sh                                  # start the app (http://127.0.0.1:8000)
 ./run.sh --lan                            # bind 0.0.0.0 so a phone can reach it
-./.venv/bin/python -m pytest tests/ -q    # run the test suite (72 tests)
+./.venv/bin/python -m pytest tests/ -q    # run the test suite (91 tests)
 FINANCE_PRICES=mock ./run.sh              # run with deterministic offline prices
 ```
 
@@ -28,6 +28,8 @@ FINANCE_PRICES=mock ./run.sh              # run with deterministic offline price
 | `app/main.py` | FastAPI routes |
 | `app/seed.py` | Starter portfolio for a fresh database |
 | `web/` | Dashboard: `index.html`, `app.js`, `styles.css` (no build step) |
+| `Dockerfile` / `fly.toml` | Deployment: one machine, volume at `/data`, passcode enforced |
+| `scripts/` | `backup.sh` and `restore.sh` for the deployed SQLite file |
 
 ## Design decisions worth preserving
 
@@ -62,6 +64,14 @@ tables restyle into stacked cards. Holdings rows carry an extra `td.detail` hold
 one-line summary, shown only on mobile while the four separate columns are hidden —
 four separate grid items in one cell overlap, which is the bug that pattern avoids.
 
+**Deployment must stay single-instance.** SQLite on one volume is a single-writer
+store and the DCA scheduler runs in-process, so `fly.toml` pins one always-on machine
+(`auto_stop_machines = "off"`, `min_machines_running = 1`). Scaling out would corrupt
+data; letting the machine auto-stop would silently skip a month's DCA. The image sets
+`FINANCE_REQUIRE_PASSCODE=1`, so a deployed instance hard-fails rather than booting
+unauthenticated, and uvicorn runs with `--proxy-headers` so the session cookie gets
+its `Secure` flag behind the platform's TLS terminator.
+
 **The agent never executes silently.** `POST /api/agent` returns a plan; the user
 confirms; `POST /api/agent/execute` runs it. Parsing is rule-based so it works with
 no API key, with a Claude fallback when `ANTHROPIC_API_KEY` is set.
@@ -69,8 +79,8 @@ no API key, with a Claude fallback when `ANTHROPIC_API_KEY` is set.
 ## Current state
 
 Feature-complete against the original request, plus a mobile layout, an installable
-PWA manifest and optional passcode auth. Pushed to
-`claude/finance-tracker-multi-account-rhq17c` (PR #1). All 87 tests pass. Both the
+PWA manifest, optional passcode auth and a container for deployment. Pushed to
+`claude/finance-tracker-multi-account-rhq17c` (PR #1). All 91 tests pass. Both the
 desktop and iPhone-width layouts were verified in a real browser with no console
 errors and no horizontal overflow.
 

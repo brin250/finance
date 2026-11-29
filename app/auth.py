@@ -23,8 +23,8 @@ COOKIE_NAME = "finance_session"
 SESSION_DAYS = int(os.environ.get("FINANCE_SESSION_DAYS", "30"))
 
 # Paths reachable without a session: the shell, its assets, and login itself.
-PUBLIC_PATHS = {"/", "/api/login", "/api/auth/status", "/favicon.ico",
-                "/manifest.webmanifest", "/sw.js"}
+PUBLIC_PATHS = {"/", "/api/login", "/api/auth/status", "/api/health",
+                "/favicon.ico", "/manifest.webmanifest", "/sw.js"}
 PUBLIC_PREFIXES = ("/static/",)
 
 

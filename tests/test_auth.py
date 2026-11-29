@@ -133,3 +133,34 @@ def test_garbage_tokens_never_crash(monkeypatch):
     monkeypatch.setenv("FINANCE_PASSCODE", PASSCODE)
     for junk in ["", None, "...", "a.b.c", "!!!!", "x" * 500]:
         assert auth.valid_token(junk) is False
+
+
+# --------------------------------------------------------------- deployment
+
+def test_health_is_public_and_reports_auth_state(locked_client):
+    res = locked_client.get("/api/health")
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "auth_required": True}
+
+
+def test_health_works_without_a_passcode_too(open_client):
+    assert open_client.get("/api/health").json()["auth_required"] is False
+
+
+def test_deployment_refuses_to_boot_without_a_passcode(tmp_db, monkeypatch):
+    """The container sets FINANCE_REQUIRE_PASSCODE=1 so a public instance
+    can never come up unauthenticated."""
+    monkeypatch.delenv("FINANCE_PASSCODE", raising=False)
+    monkeypatch.setenv("FINANCE_REQUIRE_PASSCODE", "1")
+    with pytest.raises(RuntimeError, match="Refusing to start"):
+        with TestClient(main.app):
+            pass
+
+
+def test_deployment_boots_when_the_passcode_is_present(tmp_db, monkeypatch):
+    monkeypatch.setenv("FINANCE_REQUIRE_PASSCODE", "1")
+    monkeypatch.setenv("FINANCE_PASSCODE", PASSCODE)
+    auth.throttle.failures.clear()
+    with TestClient(main.app) as c:
+        assert c.get("/api/health").json()["ok"] is True
+        assert c.get("/api/dashboard").status_code == 401
