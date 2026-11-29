@@ -69,6 +69,9 @@ jobs:
 
       - uses: actions/configure-pages@v5
         id: pages
+        with:
+          # Turn Pages on if it isn't already, so there is no manual setup step.
+          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:

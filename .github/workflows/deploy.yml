@@ -9,10 +9,9 @@
 #   3. Actions tab > "Deploy to Fly" > Run workflow
 name: Deploy to Fly
 
+# Manual only. The app is served free from GitHub Pages; this remains for
+# anyone who wants the server version with multi-device sync instead.
 on:
-  push:
-    branches: [main, claude/finance-tracker-multi-account-rhq17c]
-    paths-ignore: ['**.md']
   workflow_dispatch:
 
 # Never let two deploys race for the same single-writer volume.
